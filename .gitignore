@@ -1,0 +1,50 @@
+# Your documents (keep the empty folder)
+docs/*
+!docs/.gitkeep
+
+# Index / vector database
+data/
+index/
+storage/
+chroma/
+chroma_db/
+qdrant_storage/
+lancedb/
+*.faiss
+*.index
+index.json
+*.sqlite
+*.sqlite3
+*.db
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Local client config (can hold keys and your own paths)
+.mcp.json
+claude_desktop_config.json
+
+# Downloaded models
+models/
+*.gguf
+*.onnx
+*.safetensors
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+dist/
+
+# System, editor, logs
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log

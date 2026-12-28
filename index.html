@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Ask your documents</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f5,#141816);--card:light-dark(#fff,#1e2421);--ink:light-dark(#17211c,#e8eeea);--soft:light-dark(#5a6860,#9daba3);--line:light-dark(#d5ddd8,#35403a);--go:light-dark(#12694a,#6fd3a8);--on:light-dark(#fff,#0d1a14)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:24px 16px 64px}h1{font-size:1.6rem;margin:0 0 4px}h2{font-size:1.05rem;margin:28px 0 8px}
+p{margin:0 0 12px}.soft{color:var(--soft);font-size:.9rem}
+input,textarea,button{font:inherit;border-radius:8px;padding:11px 14px;min-height:44px}
+input,textarea{width:100%;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.go{background:var(--go);color:var(--on);border-color:var(--go);font-weight:600}button:disabled{opacity:.5}
+fieldset{border:1px solid var(--line);border-radius:8px;margin:0;padding:6px 14px}fieldset label{display:flex;align-items:center;gap:8px;min-height:40px}input[type=radio]{width:auto;min-height:0;margin:0}a{color:var(--go)}form{display:grid;gap:12px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+ul{list-style:none;padding:0;margin:0 0 12px}li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:4px 0}li span{overflow-wrap:anywhere}
+details{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:10px 14px;margin-bottom:8px}summary{cursor:pointer;overflow-wrap:anywhere}
+.text{white-space:pre-wrap;overflow-wrap:anywhere}#status{min-height:1.6em}
+</style></head><body><main>
+<h1>Ask your documents</h1>
+<p class="soft">Upload files, ask a question, and see which passage each answer comes from.</p>
+<p id="status" role="status"></p>
+<div>
+<h2>Your documents</h2><ul id="docs"></ul>
+<input id="file" type="file" accept=".pdf,.docx,.md,.txt" multiple aria-label="Upload documents">
+<p class="soft">PDF, Word, Markdown or text, up to 50 MB each.</p>
+<form id="ask"><h2><label for="question">Your question</label></h2><textarea id="question" rows="3" maxlength="1000" required></textarea>
+<fieldset><legend>Search in</legend>
+<label><input type="radio" name="where" value="documents" checked> My documents only</label>
+<label><input type="radio" name="where" value="both"> My documents and the web</label>
+<label><input type="radio" name="where" value="web"> Web only</label></fieldset>
+<p class="soft">With the web on, your question is sent to online search engines. Your documents are not.</p>
+<div><button class="go">Ask</button></div></form>
+<section id="result" hidden><h2>Answer</h2><p id="answer" class="text"></p><button id="copy">Copy prompt for an AI chat</button><h2>Sources</h2><div id="sources"></div></section>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);let prompt_="";
+const say=t=>$("status").textContent=t;
+async function api(path,method="GET",body,raw){
+  const r=await fetch(path,{method,body:raw||(body&&JSON.stringify(body)),headers:{"X-Docs-Rag":"1",...(raw?{}:{"Content-Type":"application/json"})}});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(typeof d.detail=="string"?d.detail:"Please check what you entered");
+  return d}
+async function refresh(){const list=await api("/api/documents");
+  $("docs").replaceChildren(...list.map(d=>{const li=document.createElement("li"),s=document.createElement("span"),b=document.createElement("button");
+    s.textContent=d.name;b.textContent="Delete";b.setAttribute("aria-label","Delete "+d.name);
+    b.onclick=()=>confirm("Delete "+d.name+"?")&&run(async()=>{await api("/api/documents/"+d.id,"DELETE");await refresh()});li.append(s,b);return li}));
+  if(!list.length)$("docs").textContent="No documents yet. Upload one to start."}
+async function run(f,wait="Working…"){say(wait);try{say(await f()||"")}catch(e){say(e.message)}}
+$("file").onchange=()=>run(async()=>{const errors=[];for(const f of $("file").files){say("Reading "+f.name+"…");
+  try{await api("/api/documents?name="+encodeURIComponent(f.name),"POST",null,f)}catch(e){errors.push(f.name+": "+e.message)}}
+  $("file").value="";await refresh();return errors.join(" | ")||"Documents ready."});
+$("ask").onsubmit=async e=>{e.preventDefault();const b=e.submitter||$("ask").querySelector("button");b.disabled=true;
+  await run(async()=>{const r=await api("/api/ask","POST",{question:$("question").value,where:document.querySelector("[name=where]:checked").value});prompt_=r.prompt;$("result").hidden=false;
+    $("answer").textContent=r.answer??"No AI model is connected yet. These are the best matching passages.";$("copy").hidden=!r.prompt||r.answer!==null;
+    $("sources").replaceChildren(...r.sources.map((s,i)=>{const d=document.createElement("details"),h=document.createElement("summary"),p=document.createElement("p");
+      h.textContent=`[${i+1}] ${s.url?"Web: "+s.file:s.file+", "+s.location}`;p.className="text";p.textContent=s.text;d.append(h,p);if(s.url){const a=document.createElement("a");a.href=s.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Open page";d.append(a)}return d}));return r.note},"Searching…");b.disabled=false};
+$("copy").onclick=()=>run(async()=>{await navigator.clipboard.writeText(prompt_);return "Prompt copied."});
+refresh().catch(e=>say(e.message));
+</script></body></html>

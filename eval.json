@@ -1,0 +1,8 @@
+[
+  {"question": "How do I undo a bad release?", "file": "deploy.md"},
+  {"question": "Who approves production?", "file": "deploy.md"},
+  {"question": "payment timeout", "file": "errors.md"},
+  {"question": "Why do users keep returning to login?", "file": "errors.md"},
+  {"question": "Which Java version do I need?", "file": "onboarding.md"},
+  {"question": "How long until I can connect from home?", "file": "onboarding.md"}
+]
