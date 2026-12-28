@@ -1,10 +1,8 @@
 """Local web app for asking questions about your own documents. Start with: python start.py"""
 import json
 import os
-import sqlite3
 import tempfile
 import urllib.request
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -17,6 +15,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import rag
+from store import open_store
 
 HERE = Path(__file__).parent
 
@@ -55,25 +54,7 @@ async def own_page_only(request: Request, call_next):
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 
-@contextmanager
-def database():
-    db = sqlite3.connect(DATA / "app.db", timeout=20)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys = ON")
-    try:
-        with db:
-            yield db
-    finally:
-        db.close()
-
-
-with database() as setup:
-    setup.executescript("""
-    CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY, name TEXT UNIQUE);
-    CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, location TEXT, text TEXT, vector BLOB,
-        document_id INTEGER REFERENCES documents(id) ON DELETE CASCADE);
-    CREATE INDEX IF NOT EXISTS chunk_document ON chunks(document_id);
-    """)
+store = open_store(os.getenv("DATABASE_URL", "").strip(), DATA / "app.db")
 
 
 # ---------- AI provider (any OpenAI-compatible API) ----------
@@ -84,7 +65,10 @@ def call_ai(path, body):
         return json.load(reply)
 
 
-def embed(texts):
+def embed(texts, kind):
+    """kind is "document" or "query": nomic models are trained to see it as a label before the text."""
+    if "nomic-embed-text" in EMBED_MODEL.lower():
+        texts = [f"search_{kind}: {text}" for text in texts]
     vectors = []
     for i in range(0, len(texts), 64):
         data = call_ai("/embeddings", {"model": EMBED_MODEL, "input": texts[i:i + 64]})["data"]
@@ -96,9 +80,7 @@ def embed(texts):
 # ---------- documents ----------
 @app.get("/api/documents")
 def list_documents():
-    with database() as db:
-        rows = db.execute("SELECT id, name FROM documents ORDER BY name").fetchall()
-    return [dict(row) for row in rows]
+    return store.documents()
 
 
 def save_document(name, content):
@@ -114,14 +96,10 @@ def save_document(name, content):
     vectors = [None] * len(pieces)
     if BASE_URL and EMBED_MODEL:
         try:
-            vectors = [v.tobytes() for v in embed([f"{name} {a}\n{b}" for a, b in pieces])]
+            vectors = list(embed([f"{name} {a}\n{b}" for a, b in pieces], "document"))
         except Exception as error:
             raise HTTPException(502, f"The embedding model failed ({error}). Check .env")
-    with database() as db:
-        db.execute("DELETE FROM documents WHERE name = ?", (name,))
-        document_id = db.execute("INSERT INTO documents(name) VALUES(?)", (name,)).lastrowid
-        db.executemany("INSERT INTO chunks(location, text, vector, document_id) VALUES(?,?,?,?)",
-                       [(a, b, v, document_id) for (a, b), v in zip(pieces, vectors)])
+    store.save(name, pieces, vectors)
 
 
 @app.post("/api/documents")
@@ -140,8 +118,7 @@ async def upload(name: str, request: Request):
 
 @app.delete("/api/documents/{document_id}")
 def delete_document(document_id: int):
-    with database() as db:
-        db.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+    store.delete(document_id)
     return {"ok": True}
 
 
@@ -152,19 +129,11 @@ class Question(BaseModel):
 
 
 def retrieve(question, k=5):
-    with database() as db:
-        rows = db.execute("""SELECT name AS file, location, text, vector FROM chunks
-            JOIN documents d ON d.id = document_id""").fetchall()
-    chunks = [{**dict(row), "n": n} for n, row in enumerate(rows)]
-    ranks = [[c["n"] for _, c in rag.Searcher(chunks).search(question, 20)]]
+    chunks = {c["id"]: c for c in store.passages()}
+    ranks = [[c["id"] for _, c in rag.Searcher(list(chunks.values())).search(question, 20)]]
     if BASE_URL and EMBED_MODEL:
         try:
-            query = embed([question])[0]
-            usable = [c for c in chunks if c["vector"] and len(c["vector"]) == query.nbytes]
-            if usable:
-                matrix = np.frombuffer(b"".join(c["vector"] for c in usable),
-                                       np.float32).reshape(len(usable), -1)
-                ranks.append([usable[i]["n"] for i in np.argsort(-(matrix @ query))[:20]])
+            ranks.append([n for n in store.nearest(embed([question], "query")[0], 20) if n in chunks])
         except Exception as error:
             print("Embedding failed, using keywords only:", error)
     # Merge the word ranking and the meaning ranking

@@ -3,3 +3,4 @@ uvicorn
 numpy
 pypdf
 ddgs
+psycopg[binary]

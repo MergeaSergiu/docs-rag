@@ -1,0 +1,15 @@
+# Optional: Postgres with pgvector. Only needed if you set DATABASE_URL in .env.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: docsrag
+      POSTGRES_PASSWORD: docsrag   # fine here: the port is open only to this computer
+      POSTGRES_DB: docsrag
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:
