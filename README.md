@@ -5,7 +5,7 @@ It runs on your computer, and your documents are stored only there.
 
 ## Watch: how it works (1 minute)
 
-<a href="assets/how-rag-works.mp4"><img src="assets/how-rag-works-cover.jpg" width="300" alt="Watch the video: how RAG works"></a>
+https://github.com/user-attachments/assets/a0f654b9-1300-42b0-be48-729ee53dd241
 
 The video explains RAG in general and shows search by meaning. By default this app searches by
 keywords (BM25); search by meaning is added when you set `EMBED_MODEL`.
@@ -13,6 +13,9 @@ keywords (BM25); search by meaning is added when you set `EMBED_MODEL`.
 ## Start
 
 You need Python 3.10 or newer.
+
+
+
 
     git clone <repo>
     cd docs-rag
